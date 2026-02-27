@@ -1,16 +1,25 @@
 # src/download_dataset.py
 from datasets import load_dataset
+import argparse
 import json
 import re
+from judge.math_format import extract_last_boxed_content, normalize_math_text
 
-def prepare_gsm8k():
+def prepare_gsm8k(train_size: int = 400, test_size: int = 300):
     """Download and prepare GSM8K dataset"""
     dataset = load_dataset("gsm8k", "main")
-    
-    # Take 200 training examples for memory accumulation
-    # Take 100 test examples for evaluation
-    train_data = list(dataset['train'].select(range(200)))
-    test_data = list(dataset['test'].select(range(100)))
+
+    train_available = len(dataset['train'])
+    test_available = len(dataset['test'])
+    train_take = min(train_size, train_available)
+    test_take = min(test_size, test_available)
+    if train_take < train_size:
+        print(f"[warn] requested train_size={train_size}, available={train_available}; using {train_take}")
+    if test_take < test_size:
+        print(f"[warn] requested test_size={test_size}, available={test_available}; using {test_take}")
+
+    train_data = list(dataset['train'].select(range(train_take)))
+    test_data = list(dataset['test'].select(range(test_take)))
     
     # Format for our experiment
     def format_item(item, idx):
@@ -43,7 +52,7 @@ def prepare_gsm8k():
     print(f"Example problem: {train_formatted[0]['question']}")
 
 
-def prepare_math_dataset():
+def prepare_math_dataset(train_size: int = 400, test_size: int = 300):
     """Download and prepare MATH dataset (harder than GSM8K)"""
     
     print("Loading MATH dataset from competition_math...")
@@ -109,21 +118,22 @@ def prepare_math_dataset():
         test_filtered = train_filtered[split_idx:]
         train_filtered = train_filtered[:split_idx]
     
-    # Take 200 train, 100 test
-    train_data = train_filtered[:200]
-    test_data = test_filtered[:100]
+    train_take = min(train_size, len(train_filtered))
+    test_take = min(test_size, len(test_filtered))
+    if train_take < train_size:
+        print(f"[warn] requested train_size={train_size}, available={len(train_filtered)}; using {train_take}")
+    if test_take < test_size:
+        print(f"[warn] requested test_size={test_size}, available={len(test_filtered)}; using {test_take}")
+
+    train_data = train_filtered[:train_take]
+    test_data = test_filtered[:test_take]
     
     def extract_boxed_answer(solution):
-        """MATH answers are in \\boxed{...} format"""
-        # Try to find boxed answer
-        match = re.search(r'\\boxed\{([^}]+)\}', solution)
-        if match:
-            answer = match.group(1)
-            # Clean up LaTeX formatting
-            answer = answer.replace('\\', '')
-            answer = answer.replace('$', '')
-            answer = answer.strip()
-            return answer
+        """MATH answers are in \\boxed{...} format (brace-safe extraction)."""
+        boxed = extract_last_boxed_content(solution or "")
+        if boxed is not None:
+            normalized = normalize_math_text(boxed)
+            return normalized if normalized else boxed.strip()
         
         # Fallback: look for final number
         numbers = re.findall(r'-?\d+\.?\d*', solution)
@@ -169,12 +179,32 @@ def prepare_math_dataset():
 
 
 if __name__ == '__main__':
-    import sys
-    
-    if len(sys.argv) > 1 and sys.argv[1] == 'math':
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "dataset",
+        nargs="?",
+        default="gsm8k",
+        choices=["gsm8k", "math"],
+        help="Dataset to prepare",
+    )
+    parser.add_argument(
+        "--train-size",
+        type=int,
+        default=400,
+        help="Number of training samples to keep",
+    )
+    parser.add_argument(
+        "--test-size",
+        type=int,
+        default=300,
+        help="Number of test samples to keep",
+    )
+    args = parser.parse_args()
+
+    if args.dataset == 'math':
         print("Preparing MATH dataset (harder)...")
-        prepare_math_dataset()
+        prepare_math_dataset(train_size=args.train_size, test_size=args.test_size)
     else:
         print("Preparing GSM8K dataset...")
         print("To use MATH dataset instead, run: python src/download_dataset.py math")
-        prepare_gsm8k()
+        prepare_gsm8k(train_size=args.train_size, test_size=args.test_size)

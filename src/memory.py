@@ -3,6 +3,7 @@ import json
 from dataclasses import dataclass, asdict
 from typing import List, Dict, Optional
 from datetime import datetime
+from pathlib import Path
 
 @dataclass
 class MemoryItem:
@@ -27,7 +28,7 @@ class ReasoningBank:
     """Memory storage and retrieval system"""
     
     def __init__(self, storage_path='memory_bank/reasoning_bank.json'):
-        self.storage_path = storage_path
+        self.storage_path = Path(storage_path)
         self.memories: List[MemoryItem] = []
         self.load()
     
@@ -47,14 +48,15 @@ class ReasoningBank:
     
     def save(self):
         """Persist to disk"""
-        with open(self.storage_path, 'w') as f:
+        self.storage_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.storage_path.open('w') as f:
             data = [m.to_dict() for m in self.memories]
             json.dump(data, f, indent=2)
     
     def load(self):
         """Load from disk"""
         try:
-            with open(self.storage_path, 'r') as f:
+            with self.storage_path.open('r') as f:
                 data = json.load(f)
                 self.memories = [MemoryItem.from_dict(m) for m in data]
         except FileNotFoundError:

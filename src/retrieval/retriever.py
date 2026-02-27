@@ -4,15 +4,41 @@ import numpy as np
 from typing import List, Tuple, Optional
 import re
 import sys
+import os
+from pathlib import Path
 sys.path.append('..')
 from memory import MemoryItem
 
 class MemoryRetriever:
     """Retrieve relevant memories using semantic search"""
     
-    def __init__(self, embedding_model_path='models/embedding_model'):
-        self.model = SentenceTransformer(embedding_model_path)
-        print(f"Loaded embedding model: {embedding_model_path}")
+    DEFAULT_LOCAL_MODEL_PATH = Path("models/embedding_model")
+    DEFAULT_HF_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+
+    def __init__(self, embedding_model_path: Optional[str] = None):
+        model_ref = self._resolve_embedding_model(embedding_model_path)
+        try:
+            self.model = SentenceTransformer(model_ref)
+        except Exception as e:
+            raise RuntimeError(
+                f"Failed to load embedding model '{model_ref}'. "
+                "Set RBSLM_EMBEDDING_MODEL to a valid local path or Hugging Face model id."
+            ) from e
+        print(f"Loaded embedding model: {model_ref}")
+
+    def _resolve_embedding_model(self, embedding_model_path: Optional[str]) -> str:
+        """Resolve embedding model from explicit arg, env var, local path, then fallback."""
+        if embedding_model_path:
+            return embedding_model_path
+
+        env_model = os.getenv("RBSLM_EMBEDDING_MODEL")
+        if env_model:
+            return env_model
+
+        if self.DEFAULT_LOCAL_MODEL_PATH.is_dir() and any(self.DEFAULT_LOCAL_MODEL_PATH.iterdir()):
+            return str(self.DEFAULT_LOCAL_MODEL_PATH)
+
+        return self.DEFAULT_HF_MODEL
     
     def embed_text(self, text: str) -> List[float]:
         """Generate embedding for text"""
